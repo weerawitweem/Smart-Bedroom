@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Bedroom — Raspberry Pi 5 Gateway</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; padding: 16px; }
+    h1 { margin: 0 0 12px; font-size: 1.35rem; }
+    .grid { display: grid; grid-template-columns: minmax(320px, 520px) 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .card h2 { margin: 0 0 10px; font-size: 1rem; color: #93c5fd; }
+    img.feed { width: 100%; border-radius: 8px; border: 1px solid #475569; background: #020617; }
+    .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .stat { background: #0f172a; border-radius: 8px; padding: 10px; }
+    .stat .label { font-size: 0.75rem; color: #94a3b8; }
+    .stat .val { font-size: 1.15rem; font-weight: 700; margin-top: 2px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .ok { background: #14532d; color: #86efac; }
+    .err { background: #7f1d1d; color: #fca5a5; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+    button, select, input { background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; padding: 8px 12px; font-size: 0.88rem; }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { background: #475569; }
+    button.primary { background: #2563eb; border-color: #3b82f6; }
+    button.primary:hover { background: #1d4ed8; }
+    button.warn { background: #b45309; border-color: #d97706; }
+    .log { margin-top: 8px; font-size: 0.82rem; color: #cbd5e1; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <h1>Smart Bedroom IoT — Raspberry Pi 5 Gateway</h1>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>Live Camera + MediaPipe Hands</h2>
+        <img class="feed" src="/video_feed" alt="Live camera stream" />
+        <div class="row">
+          <input id="snapLabel" type="text" value="bright_success" placeholder="Snapshot label" />
+          <button class="primary" onclick="captureSnap()">Capture Snapshot (9.2)</button>
+        </div>
+        <div id="snapMsg" class="log"></div>
+      </div>
+
+      <div class="card">
+        <h2>Manual Curtain Test (28BYJ-48 / ULN2003)</h2>
+        <div class="row">
+          <button class="primary" onclick="cmdCurtain('open')">Open Curtain</button>
+          <button onclick="cmdCurtain('close')">Close Curtain</button>
+          <button class="warn" onclick="cmdCurtain('stop')">STOP</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Live Telemetry & Status</h2>
+        <div class="stats">
+          <div class="stat"><div class="label">MQTT Broker</div><div id="mqtt" class="val">-</div></div>
+          <div class="stat"><div class="label">Detected Gesture</div><div id="gesture" class="val">-</div></div>
+          <div class="stat"><div class="label">FPS (cur / avg / min)</div><div id="fps" class="val">-</div></div>
+          <div class="stat"><div class="label">Curtain State</div><div id="curtain" class="val">-</div></div>
+          <div class="stat"><div class="label">Temp / Hum (KY-015)</div><div id="temphum" class="val">-</div></div>
+          <div class="stat"><div class="label">Light (KY-018 + ADS1115)</div><div id="light" class="val">-</div></div>
+          <div class="stat"><div class="label">Last Curtain Cmd</div><div id="lastcmd" class="val">-</div></div>
+          <div class="stat"><div class="label">Eval Trials Logged</div><div id="evalcount" class="val">0</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Gesture Evaluation Logger (Criteria 9.1)</h2>
+        <p style="margin:0 0 8px;font-size:0.82rem;color:#94a3b8;">
+          เลือกสภาพแสงและท่ามือที่จะทดสอบ แล้วกดบันทึก (ค้างท่าหน้ากล้องก่อนกด) เพื่อเก็บลง <code>eval_log.csv</code> สำหรับสรุป Confusion Matrix ด้วย <code>eval_tool.py</code>
+        </p>
+        <div class="row">
+          <label>สภาพแสง:</label>
+          <select id="lighting">
+            <option value="bright">Bright (ห้องสว่าง)</option>
+            <option value="dark">Dark (ห้องมืด)</option>
+          </select>
+        </div>
+        <div class="row">
+          <button class="primary" onclick="logTrial('open_palm')">1H: open_palm</button>
+          <button class="primary" onclick="logTrial('fist')">1H: fist</button>
+          <button class="primary" onclick="logTrial('point_up')">1H: point_up</button>
+          <button class="primary" onclick="logTrial('peace')">1H: peace</button>
+        </div>
+        <div class="row">
+          <button class="warn" onclick="logTrial('sleep_mode')">2H: sleep_mode (2×fist)</button>
+          <button class="warn" onclick="logTrial('morning_mode')">2H: morning_mode (2×palm)</button>
+          <button class="warn" onclick="logTrial('dim_lamp')">2H: dim_lamp (2×peace)</button>
+        </div>
+        <div id="evalMsg" class="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const d = await res.json();
+        document.getElementById('mqtt').innerHTML = d.mqtt_connected
+          ? `<span class="badge ok">CONNECTED</span> <small>${d.broker}</small>`
+          : `<span class="badge err">OFFLINE</span> <small>${d.broker}</small>`;
+        const handsInfo = d.hands ? ` [${d.hands}H: ${(d.per_hand || []).join('+')}]` : '';
+        document.getElementById('gesture').textContent = `${d.gesture} (${(d.conf * 100).toFixed(0)}%)${handsInfo}`;
+        document.getElementById('fps').textContent = `${d.fps.current} / ${d.fps.avg} / ${d.fps.min}`;
+        document.getElementById('curtain').textContent = `${d.curtain.state} (${d.curtain.percent}%)${d.curtain.mock ? ' [MOCK]' : ''}`;
+        document.getElementById('temphum').textContent =
+          d.env.temp !== undefined ? `${d.env.temp} °C / ${d.env.hum} %` : (d.sensors_enabled ? 'Waiting...' : 'Disabled');
+        document.getElementById('light').textContent =
+          d.env.light !== undefined ? `${d.env.light}` : (d.sensors_enabled ? 'Waiting...' : 'Disabled');
+        document.getElementById('lastcmd').textContent = d.last_cmd
+          ? `${d.last_cmd.action} @ ${d.last_cmd.time}${d.last_cmd.latency_ms ? ' (' + d.last_cmd.latency_ms + 'ms)' : ''}`
+          : '-';
+        document.getElementById('evalcount').textContent = d.eval_count;
+      } catch (e) {}
+    }
+
+    async function captureSnap() {
+      const label = document.getElementById('snapLabel').value || 'case';
+      const res = await fetch('/api/snapshot', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({label})
+      });
+      const d = await res.json();
+      document.getElementById('snapMsg').textContent = d.ok ? `Saved: ${d.path}` : `Error: ${d.error}`;
+    }
+
+    async function logTrial(expected) {
+      const lighting = document.getElementById('lighting').value;
+      const res = await fetch('/api/eval/trial', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({expected_gesture: expected, lighting})
+      });
+      const d = await res.json();
+      if (d.ok) {
+        const r = d.row;
+        const mark = r.correct ? 'CORRECT' : 'MISS';
+        document.getElementById('evalMsg').textContent =
+          `#${d.eval_count} [${lighting}] expected=${r.expected_gesture} predicted=${r.predicted_gesture} -> ${mark} (fps=${r.fps}, light=${r.light_adc})`;
+        refreshStatus();
+      }
+    }
+
+    async function cmdCurtain(action) {
+      await fetch(`/api/curtain/${action}`, {method: 'POST'});
+      refreshStatus();
+    }
+
+    refreshStatus();
+    setInterval(refreshStatus, 1000);
+  </script>
+</body>
+</html>

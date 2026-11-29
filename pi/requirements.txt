@@ -1,0 +1,9 @@
+# Core Python packages for Raspberry Pi 5 Gateway
+# Note: Create venv with `--system-site-packages` so apt packages
+# (python3-picamera2, python3-gpiozero, python3-lgpio, python3-opencv) are visible.
+paho-mqtt>=2.1.0,<3.0.0
+flask>=3.0.0
+mediapipe>=0.10.0
+smbus2>=0.4.3
+# Optional for DHT11 if not using kernel `dtoverlay=dht11,gpiopin=4`:
+adafruit-circuitpython-dht>=4.0.0
