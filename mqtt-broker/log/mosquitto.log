@@ -9,3 +9,7 @@
 1795958443: Opening ipv6 listen socket on port 1883.
 1795958443: mosquitto version 2.1.4 running
 1795958485: New connection from ::1:47104 on port 1883.
+1795958485: New client connected from ::1:47104 as auto-FEB2B81A-DD9D-B7C6-1676-9EBD8F11C40C (p4, c1, k60).
+1795958622: New connection from ::1:41876 on port 1883.
+1795958622: New client connected from ::1:41876 as auto-269C472F-6EBE-5723-B1AE-50914EC74AAD (p4, c1, k60).
+1795958622: Client auto-269C472F-6EBE-5723-B1AE-50914EC74AAD [::1:41876] disconnected: connection closed by client.
