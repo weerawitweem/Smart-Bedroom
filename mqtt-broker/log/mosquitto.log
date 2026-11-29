@@ -1,0 +1,11 @@
+1795958443: mosquitto version 2.1.4 starting
+1795958443: Config loaded from /mosquitto/config/mosquitto.conf.
+1795958443: Bridge support available.
+1795958443: Persistence support available.
+1795958443: TLS support available.
+1795958443: TLS-PSK support available.
+1795958443: Websockets support available.
+1795958443: Opening ipv4 listen socket on port 1883.
+1795958443: Opening ipv6 listen socket on port 1883.
+1795958443: mosquitto version 2.1.4 running
+1795958485: New connection from ::1:47104 on port 1883.

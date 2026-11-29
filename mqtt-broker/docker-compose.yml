@@ -1,0 +1,12 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:latest
+    container_name: bedroom-mqtt-broker
+    restart: unless-stopped
+    ports:
+      - "1883:1883" # MQTT port for Pi, ESP32, and Telegraf
+      - "9001:9001" # Optional WebSockets port for web dashboards
+    volumes:
+      - ./config:/mosquitto/config
+      - ./data:/mosquitto/data
+      - ./log:/mosquitto/log
