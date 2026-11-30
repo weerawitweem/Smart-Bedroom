@@ -4,6 +4,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -11,6 +12,7 @@ import paho.mqtt.client as mqtt
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.ai_report import generate_sleep_report
@@ -26,23 +28,49 @@ logger = logging.getLogger("rules-engine")
 
 SUBSCRIBED_TOPICS = [
     ("bedroom/room/env", 0),
+    ("bedroom/room/sound", 0),
     ("bedroom/room/gesture", 1),
-    ("bedroom/lamp/sound", 0),
-    ("bedroom/lamp/heartrate", 1),
+    ("bedroom/room/info", 1),
+    ("bedroom/lamp/light", 0),
     ("bedroom/lamp/phone", 1),
+    ("bedroom/lamp/heartrate", 1),
+    ("bedroom/lamp/state", 1),
     ("bedroom/+/status", 1),
     ("bedroom/cmd/report", 1),
+    ("bedroom/cmd/alarm_control", 1),
 ]
 
 
 class CurtainCommand(BaseModel):
-    action: Literal["open", "close", "stop"]
+    action: Literal["open", "close", "stop", "set_angle", "jog"]
+    degrees: float | None = Field(default=None, ge=-1440.0, le=1440.0)
 
 
 class LampCommand(BaseModel):
-    action: Literal["on", "off", "dim", "blink", "toggle"]
+    action: Literal["on", "off", "dim", "blink", "toggle", "color"]
     level: int | None = Field(default=None, ge=0, le=100)
     times: int | None = Field(default=None, ge=1, le=10)
+    hue: int | None = Field(default=None, ge=0, le=359)
+    r: int | None = Field(default=None, ge=0, le=255)
+    g: int | None = Field(default=None, ge=0, le=255)
+    b: int | None = Field(default=None, ge=0, le=255)
+
+
+class AlarmCommand(BaseModel):
+    action: Literal["ring", "snooze", "stop", "beep"]
+    minutes: int | None = Field(default=None, ge=1, le=60)
+    times: int | None = Field(default=None, ge=1, le=10)
+
+
+class AlarmConfigRequest(BaseModel):
+    enabled: bool = True
+    hour: int = Field(..., ge=0, le=23)
+    minute: int = Field(..., ge=0, le=59)
+    snooze_minutes: int | None = Field(default=None, ge=1, le=60)
+
+
+class AlarmSnoozeRequest(BaseModel):
+    minutes: int | None = Field(default=None, ge=1, le=60)
 
 
 class AppRuntime:
@@ -105,6 +133,36 @@ class AppRuntime:
         except Exception:
             logger.exception("Error handling MQTT message on %s", msg.topic)
 
+    def _scheduled_alarm_trigger(self) -> None:
+        if not self.engine.alarm_enabled:
+            return
+        logger.info("Scheduled daily alarm triggered!")
+        self.engine.trigger_alarm(reason="daily_schedule")
+
+    def reschedule_alarm_job(self) -> None:
+        if self.scheduler.get_job("daily_alarm_clock") is not None:
+            self.scheduler.remove_job("daily_alarm_clock")
+        if self.engine.alarm_enabled:
+            self.scheduler.add_job(
+                self._scheduled_alarm_trigger,
+                CronTrigger(
+                    hour=self.engine.alarm_hour,
+                    minute=self.engine.alarm_minute,
+                    timezone=self.tz,
+                ),
+                id="daily_alarm_clock",
+                replace_existing=True,
+            )
+            logger.info(
+                "Scheduled daily alarm clock at %02d:%02d (%s, snooze=%dm)",
+                self.engine.alarm_hour,
+                self.engine.alarm_minute,
+                self.settings.tz,
+                self.engine.alarm_snooze_minutes,
+            )
+        else:
+            logger.info("Daily alarm clock disabled")
+
     def run_sleep_report(
         self,
         hours: int | None = None,
@@ -145,6 +203,7 @@ class AppRuntime:
             id="nightly_sleep_report",
             replace_existing=True,
         )
+        self.reschedule_alarm_job()
         self.scheduler.start()
         logger.info(
             "Scheduled nightly AI sleep report at %02d:%02d (%s)",
@@ -154,6 +213,7 @@ class AppRuntime:
         )
 
     def stop(self) -> None:
+        self.engine.close()
         if self.scheduler.running:
             self.scheduler.shutdown(wait=False)
         self.mqtt_client.loop_stop()
@@ -174,10 +234,22 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Smart Bedroom IoT — Rules Engine & AI Sleep Report",
-    version="1.0.0",
+    title="Smart Bedroom IoT — Rules Engine, Alarm Clock & AI Sleep Report",
+    version="2.0.0",
     lifespan=lifespan,
 )
+
+UI_HTML_PATH = Path(__file__).resolve().parent / "static" / "index.html"
+
+
+@app.get("/", response_class=HTMLResponse)
+def control_ui() -> HTMLResponse:
+    if not UI_HTML_PATH.is_file():
+        raise HTTPException(status_code=404, detail="Control UI not found")
+    return HTMLResponse(
+        content=UI_HTML_PATH.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/health")
@@ -211,7 +283,7 @@ def trigger_report(
 
 @app.post("/api/cmd/curtain")
 def command_curtain(cmd: CurtainCommand) -> dict[str, Any]:
-    return runtime.engine.send_curtain_command(cmd.action, reason="http_api")
+    return runtime.engine.send_curtain_command(cmd.action, degrees=cmd.degrees, reason="http_api")
 
 
 @app.post("/api/cmd/lamp")
@@ -219,6 +291,53 @@ def command_lamp(cmd: LampCommand) -> dict[str, Any]:
     return runtime.engine.send_lamp_command(
         action=cmd.action,
         level=cmd.level,
+        times=cmd.times,
+        hue=cmd.hue,
+        r=cmd.r,
+        g=cmd.g,
+        b=cmd.b,
+        reason="http_api",
+    )
+
+
+@app.get("/api/alarm")
+def get_alarm() -> dict[str, Any]:
+    return runtime.engine.alarm_snapshot()
+
+
+@app.post("/api/alarm/config")
+def configure_alarm(cfg: AlarmConfigRequest) -> dict[str, Any]:
+    st = runtime.engine.configure_alarm(
+        enabled=cfg.enabled,
+        hour=cfg.hour,
+        minute=cfg.minute,
+        snooze_minutes=cfg.snooze_minutes,
+    )
+    runtime.reschedule_alarm_job()
+    return st
+
+
+@app.post("/api/alarm/trigger")
+def trigger_alarm_now() -> dict[str, Any]:
+    return runtime.engine.trigger_alarm(reason="http_api_demo")
+
+
+@app.post("/api/alarm/snooze")
+def snooze_alarm_now(req: AlarmSnoozeRequest | None = None) -> dict[str, Any]:
+    mins = req.minutes if req is not None else None
+    return runtime.engine.snooze_alarm(minutes=mins, reason="http_api")
+
+
+@app.post("/api/alarm/stop")
+def stop_alarm_now() -> dict[str, Any]:
+    return runtime.engine.stop_alarm(reason="http_api")
+
+
+@app.post("/api/cmd/alarm")
+def command_alarm(cmd: AlarmCommand) -> dict[str, Any]:
+    return runtime.engine.send_alarm_command(
+        action=cmd.action,
+        minutes=cmd.minutes,
         times=cmd.times,
         reason="http_api",
     )

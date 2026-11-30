@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -34,7 +35,7 @@ EVAL_CSV_HEADERS = [
     "predicted_gesture",
     "conf",
     "fps",
-    "light_adc",
+    "light_pct",
     "latency_ms",
     "correct",
 ]
@@ -46,8 +47,11 @@ class PiGateway:
         self.mqtt_connected = False
         self._stop_event = threading.Event()
         self._env_thread: threading.Thread | None = None
+        self._sound_thread: threading.Thread | None = None
 
         self.latest_env: dict[str, Any] = {}
+        self.latest_sound: dict[str, Any] = {}
+        self.latest_light: dict[str, Any] = {}  # Received passively from ESP32 bedroom/lamp/light
         self.last_gesture_pub_ts: float | None = None
         self.last_cmd_latency_ms: float | None = None
         self.last_cmd_received: dict[str, Any] | None = None
@@ -55,8 +59,10 @@ class PiGateway:
 
         self.curtain = CurtainController(
             pins=cfg.stepper_pins,
-            max_steps=cfg.curtain_max_steps,
+            open_degrees=cfg.curtain_open_degrees,
+            steps_per_rev=cfg.stepper_steps_per_rev,
             step_delay=cfg.stepper_step_delay,
+            calibration_path=cfg.curtain_calibration_path,
             mock=not cfg.enable_motor,
         )
         self.sensors = BedroomSensors(cfg) if cfg.enable_sensors else None
@@ -87,9 +93,21 @@ class PiGateway:
 
     def _hud_status(self) -> dict[str, Any]:
         return {
-            "light": self.latest_env.get("light"),
-            "curtain_state": f"{self.curtain.state}({self.curtain.percent}%)",
+            "light": self.latest_light.get("light"),
+            "curtain_state": f"{self.curtain.state}({self.curtain.current_degrees:.0f}d)",
         }
+
+    def _detect_local_ip(self) -> str | None:
+        """Detect the LAN IP used to reach the MQTT broker (no packets sent)."""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((self.cfg.broker_host, self.cfg.broker_port))
+                ip = s.getsockname()[0]
+                if ip and not ip.startswith("127."):
+                    return ip
+        except OSError:
+            pass
+        return None
 
     def _on_connect(
         self,
@@ -103,8 +121,19 @@ class PiGateway:
         if self.mqtt_connected:
             logger.info("Connected to MQTT broker at %s:%d", self.cfg.broker_host, self.cfg.broker_port)
             client.publish("bedroom/room/status", "online", qos=1, retain=True)
+            local_ip = self._detect_local_ip()
+            if local_ip:
+                info_payload = {
+                    "ip": local_ip,
+                    "port": self.cfg.flask_port,
+                    "stream_url": f"http://{local_ip}:{self.cfg.flask_port}/video_feed",
+                    "ui_url": f"http://{local_ip}:{self.cfg.flask_port}/",
+                }
+                client.publish("bedroom/room/info", json.dumps(info_payload), qos=1, retain=True)
+                logger.info("Published bedroom/room/info: %s", info_payload)
             client.subscribe("bedroom/cmd/curtain", qos=1)
-            logger.info("Subscribed to bedroom/cmd/curtain")
+            client.subscribe("bedroom/lamp/light", qos=0)
+            logger.info("Subscribed to bedroom/cmd/curtain & bedroom/lamp/light")
         else:
             logger.error("MQTT connection failed: %s", reason_code)
 
@@ -120,15 +149,22 @@ class PiGateway:
         logger.warning("Disconnected from MQTT broker (%s); reconnecting...", reason_code)
 
     def _on_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
-        if msg.topic != "bedroom/cmd/curtain":
-            return
         try:
             payload = json.loads(msg.payload.decode("utf-8"))
         except Exception:
             logger.warning("Invalid JSON on %s: %r", msg.topic, msg.payload)
             return
 
+        if msg.topic == "bedroom/lamp/light":
+            if isinstance(payload, dict) and "light" in payload:
+                self.latest_light = payload
+            return
+
+        if msg.topic != "bedroom/cmd/curtain":
+            return
+
         action = str(payload.get("action", "")).strip().lower()
+        degrees = payload.get("degrees")
         now = time.perf_counter()
         if self.last_gesture_pub_ts is not None:
             dt_ms = (now - self.last_gesture_pub_ts) * 1000.0
@@ -137,16 +173,26 @@ class PiGateway:
 
         self.last_cmd_received = {
             "action": action,
+            "degrees": degrees,
             "time": datetime.now().strftime("%H:%M:%S"),
             "latency_ms": self.last_cmd_latency_ms,
         }
         logger.info("Received bedroom/cmd/curtain -> %s (rtt=%s ms)", payload, self.last_cmd_latency_ms)
-        self.curtain.handle_action(action)
+        self.curtain.handle_action(action, degrees=float(degrees) if degrees is not None else None)
 
-    def _on_gesture_detected(self, gesture: str, conf: float, fps: float, hands: int = 1) -> None:
+    def _on_gesture_detected(
+        self,
+        gesture: str,
+        conf: float,
+        fps: float,
+        hands: int = 1,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         if not self.mqtt_connected:
             return
-        payload = {"gesture": gesture, "conf": conf, "fps": fps, "hands": hands}
+        payload: dict[str, Any] = {"gesture": gesture, "conf": conf, "fps": fps, "hands": hands}
+        if extra:
+            payload.update(extra)
         self.last_gesture_pub_ts = time.perf_counter()
         self.mqtt_client.publish("bedroom/room/gesture", json.dumps(payload), qos=1)
         logger.info("Published bedroom/room/gesture: %s", payload)
@@ -162,11 +208,23 @@ class PiGateway:
                     logger.info("Published bedroom/room/env: %s", env)
             self._stop_event.wait(self.cfg.env_publish_interval)
 
+    def _sound_loop(self) -> None:
+        assert self.sensors is not None
+        while not self._stop_event.is_set():
+            self._stop_event.wait(self.cfg.sound_publish_interval)
+            if self._stop_event.is_set():
+                break
+            sound = self.sensors.read_sound()
+            if sound is not None:
+                self.latest_sound = sound
+                if self.mqtt_connected:
+                    self.mqtt_client.publish("bedroom/room/sound", json.dumps(sound), qos=0)
+
     def log_eval_trial(self, expected_gesture: str, lighting: str) -> dict[str, Any]:
         predicted = self.camera.latest_gesture
         conf = self.camera.latest_conf
         fps = self.camera.latest_fps
-        light_adc = self.latest_env.get("light", "")
+        light_pct = self.latest_light.get("light", "")
         latency = self.last_cmd_latency_ms if self.last_cmd_latency_ms is not None else ""
         correct = int(predicted == expected_gesture)
 
@@ -178,7 +236,7 @@ class PiGateway:
             "predicted_gesture": predicted,
             "conf": conf,
             "fps": fps,
-            "light_adc": light_adc,
+            "light_pct": light_pct,
             "latency_ms": latency,
             "correct": correct,
         }
@@ -202,17 +260,16 @@ class PiGateway:
             "conf": self.camera.latest_conf,
             "hands": self.camera.latest_hands_count,
             "per_hand": self.camera.latest_per_hand,
+            "roll_deg": self.camera.latest_roll_deg,
+            "rgb_hue": self.camera.latest_rgb_hue,
+            "rgb_color": list(self.camera.latest_rgb_color) if self.camera.latest_rgb_color else None,
             "detect_ms": self.camera.latest_detect_ms,
             "fps": self.camera.fps_stats(),
             "env": self.latest_env,
+            "sound": self.latest_sound,
+            "light": self.latest_light,
             "sensors_enabled": self.cfg.enable_sensors,
-            "curtain": {
-                "state": self.curtain.state,
-                "position": self.curtain.position,
-                "max_steps": self.curtain.max_steps,
-                "percent": self.curtain.percent,
-                "mock": self.curtain.mock,
-            },
+            "curtain": self.curtain.status_dict(),
             "last_cmd": self.last_cmd_received,
             "eval_count": self.eval_count,
         }
@@ -223,10 +280,12 @@ class PiGateway:
         self.camera.start()
 
         if self.sensors is not None:
-            self._env_thread = threading.Thread(target=self._env_loop, name="env-sensors", daemon=True)
+            self._env_thread = threading.Thread(target=self._env_loop, name="env-sht31", daemon=True)
             self._env_thread.start()
+            self._sound_thread = threading.Thread(target=self._sound_loop, name="sound-tk0862", daemon=True)
+            self._sound_thread.start()
         else:
-            logger.info("Environment sensors disabled (--no-sensors)")
+            logger.info("Environment & sound sensors disabled (--no-sensors)")
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -285,7 +344,36 @@ def create_app(gateway: PiGateway) -> Flask:
         if action not in ("open", "close", "stop"):
             return jsonify({"ok": False, "error": "Invalid action"}), 400
         gateway.curtain.handle_action(action)
-        return jsonify({"ok": True, "state": gateway.curtain.state, "percent": gateway.curtain.percent})
+        return jsonify({"ok": True, "curtain": gateway.curtain.status_dict()})
+
+    @app.route("/api/curtain/jog", methods=["POST"])
+    def api_curtain_jog():
+        data = request.get_json(silent=True) or {}
+        delta = float(data.get("degrees", 15.0))
+        gateway.curtain.handle_action("jog", degrees=delta)
+        return jsonify({"ok": True, "curtain": gateway.curtain.status_dict()})
+
+    @app.route("/api/curtain/angle", methods=["POST"])
+    def api_curtain_angle():
+        data = request.get_json(silent=True) or {}
+        target = float(data.get("degrees", 0.0))
+        gateway.curtain.handle_action("set_angle", degrees=target)
+        return jsonify({"ok": True, "curtain": gateway.curtain.status_dict()})
+
+    @app.route("/api/curtain/calibrate/zero", methods=["POST"])
+    def api_curtain_cal_zero():
+        st = gateway.curtain.set_zero()
+        return jsonify({"ok": True, "curtain": st})
+
+    @app.route("/api/curtain/calibrate/open", methods=["POST"])
+    def api_curtain_cal_open():
+        data = request.get_json(silent=True) or {}
+        explicit = data.get("degrees")
+        try:
+            st = gateway.curtain.save_open_angle(float(explicit) if explicit is not None else None)
+            return jsonify({"ok": True, "curtain": st})
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
 
     return app
 
@@ -297,13 +385,13 @@ def parse_args() -> PiConfig:
     parser.add_argument("--width", type=int, default=320, help="Camera width (default: 320)")
     parser.add_argument("--height", type=int, default=240, help="Camera height (default: 240)")
     parser.add_argument("--model", default="hand_landmarker.task", help="Path to hand_landmarker.task")
-    parser.add_argument("--num-hands", type=int, default=2, choices=[1, 2], help="Max hands to detect automatically (default: 2)")
+    parser.add_argument("--num-hands", type=int, default=1, choices=[1, 2], help="Max hands to detect (default: 1)")
     parser.add_argument("--usb-cam", action="store_true", help="Use USB webcam instead of Picamera2")
-    parser.add_argument("--no-sensors", action="store_true", help="Disable KY-015 DHT11 & ADS1115/KY-018")
+    parser.add_argument("--no-sensors", action="store_true", help="Disable SHT31 (I2C) & Sound TK0862 (GPIO)")
     parser.add_argument("--no-motor", action="store_true", help="Run curtain stepper in mock mode (print only)")
-    parser.add_argument("--invert-ldr", action="store_true", help="Invert KY-018 light value (if darker = higher V)")
-    parser.add_argument("--max-steps", type=int, default=2048, help="Curtain full travel in half-steps")
-    parser.add_argument("--flask-port", type=int, default=5000, help="Debug web UI port (default: 5000)")
+    parser.add_argument("--sound-gpio", type=int, default=4, help="BCM GPIO for Sound TK0862 DO (default: 4)")
+    parser.add_argument("--open-degrees", type=float, default=180.0, help="Curtain open angle in degrees (default: 180)")
+    parser.add_argument("--flask-port", type=int, default=5000, help="Debug & Calibration Web UI port (default: 5000)")
     args = parser.parse_args()
 
     return PiConfig(
@@ -316,8 +404,8 @@ def parse_args() -> PiConfig:
         use_usb_camera=args.usb_cam,
         enable_sensors=not args.no_sensors,
         enable_motor=not args.no_motor,
-        ldr_invert=args.invert_ldr,
-        curtain_max_steps=args.max_steps,
+        sound_gpio=args.sound_gpio,
+        curtain_open_degrees=args.open_degrees,
         flask_port=args.flask_port,
     )
 
@@ -336,7 +424,7 @@ def main() -> int:
 
     gateway.start()
     app = create_app(gateway)
-    logger.info("Debug & Evaluation Web UI running on http://0.0.0.0:%d/", cfg.flask_port)
+    logger.info("Debug, Calibration & Evaluation Web UI running on http://0.0.0.0:%d/", cfg.flask_port)
     try:
         app.run(host=cfg.flask_host, port=cfg.flask_port, threaded=True, use_reloader=False)
     finally:

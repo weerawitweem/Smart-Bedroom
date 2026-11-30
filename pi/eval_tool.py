@@ -4,8 +4,7 @@ import argparse
 import csv
 from collections import Counter, defaultdict
 
-BASE_GESTURES = ["open_palm", "fist", "point_up", "peace"]
-TWO_HAND_GESTURES = ["sleep_mode", "morning_mode", "dim_lamp"]
+BASE_GESTURES = ["open_palm", "fist", "point_up", "peace", "thumbs_up", "rgb_dial"]
 EXTRA_PRED_COLUMNS = ["ambiguous", "unknown", "none"]
 
 
@@ -28,12 +27,16 @@ def summarize_csv(csv_path: str) -> str:
         by_light[r.get("lighting", "unknown")].append(r)
 
     lines.append("\n## Accuracy by Lighting Condition")
-    lines.append("| Lighting | Trials | Correct | Accuracy (%) | Avg KY-018 Light |")
+    lines.append("| Lighting | Trials | Correct | Accuracy (%) | Avg LDR Light (%) |")
     lines.append("| :--- | :---: | :---: | :---: | :---: |")
     for cond, subset in sorted(by_light.items()):
         c = sum(int(r.get("correct", 0)) for r in subset)
-        light_vals = [float(r["light_adc"]) for r in subset if r.get("light_adc", "") != ""]
-        avg_light = f"{sum(light_vals) / len(light_vals):.1f}" if light_vals else "-"
+        light_vals = [
+            float(r.get("light_pct") or r.get("light_adc", ""))
+            for r in subset
+            if (r.get("light_pct") or r.get("light_adc", "")) != ""
+        ]
+        avg_light = f"{sum(light_vals) / len(light_vals):.1f}%" if light_vals else "-"
         lines.append(f"| {cond} | {len(subset)} | {c} | {c / len(subset) * 100:.1f}% | {avg_light} |")
 
     # FPS by resolution
@@ -53,19 +56,16 @@ def summarize_csv(csv_path: str) -> str:
     # Latency
     latencies = [float(r["latency_ms"]) for r in rows if r.get("latency_ms", "") != ""]
     if latencies:
-        lines.append("\n## Command Round-Trip Latency (Gesture Publish → Curtain Cmd)")
+        lines.append("\n## Command Round-Trip Latency (Gesture Publish → Actuator Cmd)")
         lines.append(
             f"- Avg: **{sum(latencies) / len(latencies):.1f} ms** | "
             f"Min: {min(latencies):.1f} ms | Max: {max(latencies):.1f} ms"
         )
 
-    # Confusion Matrix (automatically includes 2-hand scenes if present in CSV)
+    # Confusion Matrix
     seen_expected = {r.get("expected_gesture", "") for r in rows}
     seen_predicted = {r.get("predicted_gesture", "") for r in rows}
-    active_gestures = list(BASE_GESTURES)
-    for g in TWO_HAND_GESTURES:
-        if g in seen_expected or g in seen_predicted:
-            active_gestures.append(g)
+    active_gestures = [g for g in BASE_GESTURES if g in seen_expected or g in seen_predicted or g in ("open_palm", "fist", "point_up", "peace", "thumbs_up")]
     pred_columns = active_gestures + [c for c in EXTRA_PRED_COLUMNS if c in seen_predicted or c in ("unknown", "none")]
 
     matrix: dict[str, Counter[str]] = {g: Counter() for g in active_gestures}

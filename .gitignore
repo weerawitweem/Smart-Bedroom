@@ -4,3 +4,8 @@ __pycache__/
 .venv/
 .DS_Store
 Thumbs.db
+esp32/bedside_lamp/config.h
+pi/captures/
+pi/eval_log.csv
+pi/hand_landmarker.task
+

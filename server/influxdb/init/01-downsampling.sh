@@ -16,8 +16,8 @@ TASK_SCRIPT="option task = {name: \"downsample_bedroom_5m\", every: 5m, offset: 
 
 from(bucket: \"${RAW_BUCKET}\")
   |> range(start: -5m)
-  |> filter(fn: (r) => r._measurement == \"env\" or r._measurement == \"sound\")
-  |> filter(fn: (r) => r._field == \"temp\" or r._field == \"hum\" or r._field == \"light\" or r._field == \"level\")
+  |> filter(fn: (r) => r._measurement == \"env\" or r._measurement == \"light\" or r._measurement == \"sound\")
+  |> filter(fn: (r) => r._field == \"temp\" or r._field == \"hum\" or r._field == \"light\" or r._field == \"level\" or r._field == \"triggers\")
   |> aggregateWindow(every: 5m, fn: mean, createEmpty: false)
   |> to(bucket: \"${DOWNSAMPLED_BUCKET}\", org: \"${ORG}\")
 "

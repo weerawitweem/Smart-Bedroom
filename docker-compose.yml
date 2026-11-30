@@ -84,6 +84,8 @@ services:
       - TZ=${TZ:-Asia/Bangkok}
       - MQTT_HOST=mosquitto
       - MQTT_PORT=1883
+      - PI_HOST=${PI_HOST:-192.168.137.234}
+      - PI_PORT=${PI_PORT:-5000}
       - INFLUXDB_URL=http://influxdb:8086
       - INFLUXDB_TOKEN=${INFLUXDB_TOKEN:-smart-bedroom-super-secret-token}
       - INFLUXDB_ORG=${INFLUXDB_ORG:-smart-bedroom}
@@ -91,21 +93,28 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash-lite}
       - AI_MOCK_MODE=${AI_MOCK_MODE:-false}
-      - LIGHT_DARK_THRESHOLD=${LIGHT_DARK_THRESHOLD:-150}
+      - LIGHT_DARK_THRESHOLD=${LIGHT_DARK_THRESHOLD:-25}
       - LIGHT_DARK_WHEN_BELOW=${LIGHT_DARK_WHEN_BELOW:-true}
-      - LIGHT_MORNING_THRESHOLD=${LIGHT_MORNING_THRESHOLD:-400}
-      - SOUND_DISTURBANCE_THRESHOLD=${SOUND_DISTURBANCE_THRESHOLD:-700}
+      - SOUND_DISTURBANCE_THRESHOLD=${SOUND_DISTURBANCE_THRESHOLD:-15}
+      - SOUND_DISTURBANCE_TRIGGERS=${SOUND_DISTURBANCE_TRIGGERS:-3}
       - SOUND_DISTURBANCE_COOLDOWN_SECONDS=${SOUND_DISTURBANCE_COOLDOWN_SECONDS:-30}
-      - GESTURE_HOLD_SECONDS=${GESTURE_HOLD_SECONDS:-1.0}
+      - GESTURE_HOLD_SECONDS=${GESTURE_HOLD_SECONDS:-3.0}
       - GESTURE_MAX_GAP_SECONDS=${GESTURE_MAX_GAP_SECONDS:-0.8}
       - GESTURE_COOLDOWN_SECONDS=${GESTURE_COOLDOWN_SECONDS:-2.0}
       - GESTURE_MIN_CONF=${GESTURE_MIN_CONF:-0.75}
-      - AUTO_MORNING_CURTAIN=${AUTO_MORNING_CURTAIN:-true}
-      - MORNING_WINDOW_START_HOUR=${MORNING_WINDOW_START_HOUR:-6}
-      - MORNING_WINDOW_END_HOUR=${MORNING_WINDOW_END_HOUR:-9}
+      - RGB_DIAL_MIN_INTERVAL_SECONDS=${RGB_DIAL_MIN_INTERVAL_SECONDS:-0.15}
+      - ALARM_ENABLED=${ALARM_ENABLED:-true}
+      - ALARM_HOUR=${ALARM_HOUR:-7}
+      - ALARM_MINUTE=${ALARM_MINUTE:-0}
+      - ALARM_SNOOZE_MINUTES=${ALARM_SNOOZE_MINUTES:-5}
+      - ALARM_MAX_SNOOZES=${ALARM_MAX_SNOOZES:-6}
+      - ALARM_AUTO_STOP_SECONDS=${ALARM_AUTO_STOP_SECONDS:-300}
+      - ALARM_CONFIG_PATH=/app/data/alarm_config.json
       - REPORT_CRON_HOUR=${REPORT_CRON_HOUR:-7}
       - REPORT_CRON_MINUTE=${REPORT_CRON_MINUTE:-0}
       - REPORT_WINDOW_HOURS=${REPORT_WINDOW_HOURS:-12}
+    volumes:
+      - rules-engine-data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       interval: 15s
@@ -136,7 +145,7 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - ./server/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./server/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./server/grafana/dashboards:/etc/grafana/dashboards:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
       interval: 15s
@@ -178,4 +187,5 @@ volumes:
   mosquitto-log:
   influxdb-data:
   influxdb-config:
+  rules-engine-data:
   grafana-data:

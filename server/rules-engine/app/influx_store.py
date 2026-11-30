@@ -94,12 +94,22 @@ class InfluxStore:
             "max": round(max_val, 2) if max_val is not None else None,
         }
 
+    def _query_event_sum(self, event_type: str, hours: int) -> int:
+        bucket = self.settings.influxdb_bucket
+        val = self._query_single_number(
+            f'from(bucket: "{bucket}") '
+            f"|> range(start: -{hours}h) "
+            f'|> filter(fn: (r) => r._measurement == "sleep_event" and r.type == "{event_type}" and r._field == "count") '
+            f"|> group() |> sum()"
+        )
+        return int(val or 0)
+
     def query_sleep_window(self, hours: int = 12) -> dict[str, Any]:
         bucket = self.settings.influxdb_bucket
 
         temp_stats = self._query_field_stats("env", "temp", hours)
         hum_stats = self._query_field_stats("env", "hum", hours)
-        light_stats = self._query_field_stats("env", "light", hours)
+        light_stats = self._query_field_stats("light", "light", hours)
         sound_stats = self._query_field_stats("sound", "level", hours)
 
         hr_base = (
@@ -112,29 +122,20 @@ class InfluxStore:
         wake_up_bpm = self._query_single_number(f"{hr_base} |> last()")
         avg_bpm = self._query_single_number(f"{hr_base} |> mean()")
 
-        phone_pickups = self._query_single_number(
-            f'from(bucket: "{bucket}") '
-            f"|> range(start: -{hours}h) "
-            f'|> filter(fn: (r) => r._measurement == "sleep_event" and r.type == "phone_pickup" and r._field == "count") '
-            f"|> group() |> sum()"
-        )
-        disturbances = self._query_single_number(
-            f'from(bucket: "{bucket}") '
-            f"|> range(start: -{hours}h) "
-            f'|> filter(fn: (r) => r._measurement == "sleep_event" and r.type == "disturbance" and r._field == "count") '
-            f"|> group() |> sum()"
-        )
+        phone_pickups = self._query_event_sum("phone_pickup", hours)
+        disturbances = self._query_event_sum("disturbance", hours)
+        alarm_snoozes = self._query_event_sum("alarm_snooze", hours)
 
         return {
             "window_hours": hours,
             "environment": {
                 "temp_c": temp_stats,
                 "humidity_pct": hum_stats,
-                "light": light_stats,
+                "light_pct": light_stats,
             },
             "sound": {
-                "level": sound_stats,
-                "disturbances": int(disturbances or 0),
+                "activity_pct": sound_stats,
+                "disturbances": disturbances,
             },
             "heartrate": {
                 "pre_sleep_bpm": round(pre_sleep_bpm, 1) if pre_sleep_bpm is not None else None,
@@ -142,6 +143,9 @@ class InfluxStore:
                 "avg_bpm": round(avg_bpm, 1) if avg_bpm is not None else None,
             },
             "phone": {
-                "bedtime_pickups": int(phone_pickups or 0),
+                "bedtime_pickups": phone_pickups,
+            },
+            "alarm": {
+                "snooze_count": alarm_snoozes,
             },
         }

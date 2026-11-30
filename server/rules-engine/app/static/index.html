@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Smart Bedroom IoT — Alarm &amp; Control</title>
+  <style>
+    :root {
+      --bg: #070d1a;
+      --bg-grad: radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.12), transparent 40%),
+                 radial-gradient(circle at 85% 15%, rgba(251, 191, 36, 0.10), transparent 42%),
+                 #070d1a;
+      --card: rgba(15, 23, 42, 0.88);
+      --card-inner: #0b1326;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --amber: #f59e0b;
+      --green: #22c55e;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-grad);
+      color: var(--text);
+      padding: 16px 14px 40px;
+    }
+
+    .container { max-width: 960px; margin: 0 auto; }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding: 14px 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      backdrop-filter: blur(10px);
+    }
+    .brand { display: flex; flex-direction: column; gap: 3px; }
+    .brand h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+    .brand .clock { font-size: 0.86rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .topbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
+    .pill.online { color: #86efac; border-color: rgba(34, 197, 94, 0.35); background: rgba(20, 83, 45, 0.35); }
+    .pill.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .pill.offline { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); background: rgba(127, 29, 29, 0.35); }
+    .pill.offline .dot { background: var(--red); }
+
+    a.nav-btn {
+      text-decoration: none;
+      color: var(--text);
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      transition: background 0.15s;
+    }
+    a.nav-btn:hover { background: rgba(56, 189, 248, 0.25); }
+
+    /* Grid layout */
+    .grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+      backdrop-filter: blur(10px);
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .card-header h2 {
+      margin: 0;
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    /* Alarm Hero */
+    .alarm-status-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .alarm-status-banner.ringing {
+      border-color: rgba(239, 68, 68, 0.7);
+      background: rgba(127, 29, 29, 0.38);
+      animation: pulseRed 1.1s infinite;
+    }
+    .alarm-status-banner.snoozed {
+      border-color: rgba(245, 158, 11, 0.65);
+      background: rgba(120, 53, 15, 0.32);
+    }
+    @keyframes pulseRed {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35); }
+      50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    }
+    .alarm-big-time {
+      font-size: 2.3rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .alarm-sub { font-size: 0.82rem; color: var(--muted); margin-top: 4px; }
+
+    .state-tag {
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .state-idle { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+    .state-disabled { background: rgba(148, 163, 184, 0.16); color: #94a3b8; }
+    .state-ringing { background: var(--red); color: #fff; }
+    .state-snoozed { background: var(--amber); color: #111827; }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+
+    input[type="time"], select {
+      width: 100%;
+      background: var(--card-inner);
+      color: var(--text);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      padding: 11px 12px;
+      font-size: 1.08rem;
+      font-weight: 700;
+      outline: none;
+      color-scheme: dark;
+    }
+    input[type="time"]:focus, select:focus { border-color: var(--accent); }
+
+    /* Toggle Switch */
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .switch { position: relative; display: inline-block; width: 48px; height: 26px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider-toggle {
+      position: absolute; cursor: pointer; inset: 0;
+      background: #334155; border-radius: 999px; transition: 0.2s;
+    }
+    .slider-toggle:before {
+      position: absolute; content: ""; height: 20px; width: 20px;
+      left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.2s;
+    }
+    .switch input:checked + .slider-toggle { background: var(--green); }
+    .switch input:checked + .slider-toggle:before { transform: translateX(22px); }
+
+    /* Buttons */
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    button {
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+      padding: 9px 13px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s, background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #334155; }
+    button:active { transform: scale(0.97); }
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.save-full { width: 100%; padding: 12px; font-size: 0.96rem; margin-top: 4px; }
+    button.warn { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+    button.warn:hover { background: rgba(245, 158, 11, 0.30); }
+    button.danger { background: rgba(239, 68, 68, 0.20); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
+    button.danger:hover { background: rgba(239, 68, 68, 0.34); }
+    button.success { background: rgba(34, 197, 94, 0.18); border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    button.success:hover { background: rgba(34, 197, 94, 0.30); }
+    button.preset { padding: 6px 10px; font-size: 0.78rem; background: var(--card-inner); }
+
+    /* RGB & Sliders */
+    .range-wrap { margin-top: 12px; }
+    .range-label { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+    input[type="range"] { width: 100%; height: 10px; border-radius: 999px; appearance: none; outline: none; cursor: pointer; }
+    input[type="range"].hue-bar {
+      background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+    }
+    input[type="range"].bright-bar {
+      background: linear-gradient(90deg, #1e293b, #fef3c7);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none; width: 20px; height: 20px; border-radius: 50%;
+      background: #fff; border: 2px solid #0f172a; box-shadow: 0 0 6px rgba(0,0,0,0.6);
+    }
+
+    .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .chip {
+      width: 30px; height: 30px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.4); cursor: pointer; padding: 0;
+    }
+    .swatch-dot {
+      display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.6); vertical-align: middle; margin-right: 5px;
+    }
+
+    /* Live Telemetry Grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .stat {
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .stat .k { font-size: 0.74rem; color: var(--muted); }
+    .stat .v { font-size: 1.04rem; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+    .report-box {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+      line-height: 1.5;
+      color: #cbd5e1;
+    }
+
+    /* Live Pi Camera Preview */
+    .cam-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #020617;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cam-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+    .cam-stage img.active { display: block; }
+    .cam-placeholder {
+      text-align: center;
+      padding: 18px;
+      color: var(--muted);
+      font-size: 0.84rem;
+      line-height: 1.5;
+    }
+    .cam-ip-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      align-items: center;
+    }
+    .cam-ip-row input[type="text"] {
+      flex: 1;
+      background: var(--card-inner);
+      color: var(--text);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-size: 0.82rem;
+      outline: none;
+    }
+    .cam-ip-row input[type="text"]:focus { border-color: var(--accent); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand">
+        <h1>Smart Bedroom IoT</h1>
+        <div class="clock" id="serverClock">เวลาเซิร์ฟเวอร์: --:--:-- (Asia/Bangkok)</div>
+      </div>
+      <div class="topbar-right">
+        <span class="pill" id="badgePi"><span class="dot"></span>Pi 5: -</span>
+        <span class="pill" id="badgeEsp"><span class="dot"></span>ESP32: -</span>
+        <a class="nav-btn" id="grafanaLink" href="http://localhost:3000/d/smart-bedroom-iot" target="_blank" rel="noopener">Grafana</a>
+        <a class="nav-btn" href="/docs" target="_blank" rel="noopener">API Docs</a>
+      </div>
+    </div>
+
+    <div class="grid">
+      <!-- Left Column: Alarm Clock -->
+      <div>
+        <div class="card">
+          <div class="card-header">
+            <h2>ตั้งเวลานาฬิกาปลุก (Alarm Clock)</h2>
+            <span class="state-tag state-idle" id="alarmStateTag">IDLE</span>
+          </div>
+
+          <div class="alarm-status-banner" id="alarmBanner">
+            <div>
+              <div class="alarm-big-time" id="alarmDisplayTime">07:00</div>
+              <div class="alarm-sub" id="alarmSubText">พร้อมปลุกทุกวัน · Snooze +5 นาที</div>
+            </div>
+            <div style="text-align:right; font-size:0.8rem; color:var(--muted);" id="alarmCountdown"></div>
+          </div>
+
+          <div class="switch-row">
+            <div>
+              <div style="font-weight:700; font-size:0.92rem;">เปิดใช้นาฬิกาปลุกอัตโนมัติ</div>
+              <div style="font-size:0.76rem; color:var(--muted);">บันทึกลงเซิร์ฟเวอร์ถาวร แม้รีสตาร์ทไม่หาย</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="alarmEnabled" checked onchange="markDirty()" />
+              <span class="slider-toggle"></span>
+            </label>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="alarmTimeInput">เวลาปลุก (24 ชม.)</label>
+              <input type="time" id="alarmTimeInput" value="07:00" oninput="markDirty()" />
+            </div>
+            <div class="field">
+              <label for="snoozeMinInput">เลื่อนปลุกครั้งละ (Snooze)</label>
+              <select id="snoozeMinInput" onchange="markDirty()">
+                <option value="1">1 นาที (ทดสอบไว)</option>
+                <option value="3">3 นาที</option>
+                <option value="5" selected>5 นาที (ค่าเริ่มต้น)</option>
+                <option value="10">10 นาที</option>
+                <option value="15">15 นาที</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:0; margin-bottom:10px;">
+            <button class="preset warn" onclick="setAlarmPlusMinutes(1)">+1 นาที (เทสต์ปลุกจริง)</button>
+            <button class="preset" onclick="setPresetTime('06:30')">06:30</button>
+            <button class="preset" onclick="setPresetTime('07:00')">07:00</button>
+            <button class="preset" onclick="setPresetTime('07:30')">07:30</button>
+            <button class="preset" onclick="setPresetTime('08:00')">08:00</button>
+          </div>
+
+          <button class="primary save-full" onclick="saveAlarmConfig()">บันทึกเวลาปลุก</button>
+
+          <div class="btn-row" style="margin-top:14px;">
+            <button class="danger" style="flex:1;" onclick="alarmAction('trigger')">ปลุกทันที (Test Ring)</button>
+            <button class="warn" style="flex:1;" onclick="alarmAction('snooze')">Snooze</button>
+            <button class="success" style="flex:1;" onclick="alarmAction('stop')">ปิดปลุก (Stop)</button>
+          </div>
+        </div>
+
+        <!-- AI Sleep Report Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2>AI Sleep Report (Gemini)</h2>
+            <button class="preset primary" id="btnGenReport" onclick="generateReport()">สร้างสรุปตอนนี้</button>
+          </div>
+          <div class="report-box" id="reportBox">
+            ยังไม่มีรายงานในเซสชันนี้ กดปุ่ม <b>สร้างสรุปตอนนี้</b> เพื่อเรียก Gemini AI วิเคราะห์ข้อมูลจาก InfluxDB
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Live Camera, Lamp, Curtain & Live Sensors -->
+      <div>
+        <div class="card">
+          <div class="card-header">
+            <h2>กล้องห้องนอน (Pi 5 Live Camera)</h2>
+            <span class="pill" id="camBadge"><span class="dot"></span>WAITING</span>
+          </div>
+
+          <div class="cam-stage">
+            <img id="piCamImg" alt="Raspberry Pi 5 Live Camera" onload="onCamLoad()" onerror="onCamError()" />
+            <div class="cam-placeholder" id="camPlaceholder">
+              กำลังรอ IP จาก Raspberry Pi 5 อัตโนมัติ...<br />
+              <span style="font-size:0.76rem; color:#64748b;">(หรือกรอก IP ของ Pi ด้านล่างเพื่อเชื่อมต่อทันที)</span>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="primary" id="btnToggleCam" onclick="toggleCamera()">ซ่อนกล้อง (Privacy)</button>
+            <button onclick="reconnectCamera()">รีโหลดภาพ</button>
+            <a class="nav-btn" id="piGatewayLink" href="#" target="_blank" rel="noopener" style="display:none;">เปิด Pi Gateway (:5000)</a>
+          </div>
+
+          <div class="cam-ip-row">
+            <input type="text" id="manualPiIp" placeholder="Auto-detect จาก Pi (หรือกรอก IP เช่น 192.168.137.42)" />
+            <button class="preset" onclick="applyManualPiIp()">ใช้ IP นี้</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>ควบคุมไฟโคม RGB &amp; ม่านหน้าต่าง</h2>
+            <span class="pill" id="lampBadge">OFF</span>
+          </div>
+
+          <div class="btn-row" style="margin-top:0;">
+            <button class="success" style="flex:1;" onclick="cmdLamp({action:'on'})">เปิดไฟ RGB</button>
+            <button style="flex:1;" onclick="cmdLamp({action:'off'})">ปิดไฟ RGB</button>
+            <button class="warn" onclick="cmdLamp({action:'blink', times:3, level:60, r:255, g:40, b:0})">กะพริบเตือน</button>
+          </div>
+
+          <div class="range-wrap">
+            <div class="range-label">
+              <span>สีไฟ RGB (Hue)</span>
+              <span id="hueLabel">210°</span>
+            </div>
+            <input type="range" id="hueSlider" class="hue-bar" min="0" max="359" value="210" oninput="onHueInput(this.value)" />
+          </div>
+
+          <div class="range-wrap">
+            <div class="range-label">
+              <span>ความสว่าง</span>
+              <span id="brightLabel">100%</span>
+            </div>
+            <input type="range" id="brightSlider" class="bright-bar" min="10" max="100" value="100" oninput="onBrightInput(this.value)" />
+          </div>
+
+          <div class="swatches">
+            <button class="chip" title="Warm White" style="background:#ffd28c;" onclick="cmdLamp({action:'color', r:255, g:210, b:140, level:getBright()})"></button>
+            <button class="chip" title="Red" style="background:#ff2a2a;" onclick="pickHue(0)"></button>
+            <button class="chip" title="Orange" style="background:#ff8800;" onclick="pickHue(30)"></button>
+            <button class="chip" title="Green" style="background:#00e65c;" onclick="pickHue(135)"></button>
+            <button class="chip" title="Cyan" style="background:#00e5ff;" onclick="pickHue(185)"></button>
+            <button class="chip" title="Blue" style="background:#1e6bff;" onclick="pickHue(225)"></button>
+            <button class="chip" title="Purple" style="background:#a855f7;" onclick="pickHue(280)"></button>
+          </div>
+
+          <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
+
+          <div class="card-header" style="margin-bottom:10px;">
+            <h2 style="font-size:0.95rem;">ม่านหน้าต่าง (28BYJ-48)</h2>
+            <span class="pill" id="curtainBadge">closed</span>
+          </div>
+          <div class="btn-row" style="margin-top:0;">
+            <button class="primary" style="flex:1;" onclick="cmdCurtain('open')">เปิดม่าน (Open)</button>
+            <button style="flex:1;" onclick="cmdCurtain('close')">ปิดม่าน (Close)</button>
+            <button class="warn" onclick="cmdCurtain('stop')">หยุด (Stop)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>สถานะเซนเซอร์สด (Live)</h2>
+            <span style="font-size:0.75rem; color:var(--muted);">อัปเดตทุก 1.5 วิ</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><div class="k">อุณหภูมิ / ความชื้น (SHT31)</div><div class="v" id="stEnv">-</div></div>
+            <div class="stat"><div class="k">แสงในห้อง (LDR)</div><div class="v" id="stLight">-</div></div>
+            <div class="stat"><div class="k">แท่นวางมือถือ (HC-SR04)</div><div class="v" id="stPhone">-</div></div>
+            <div class="stat"><div class="k">ชีพจร (KY-039)</div><div class="v" id="stHr">-</div></div>
+            <div class="stat"><div class="k">เสียงรบกวน (TK0862)</div><div class="v" id="stSound">-</div></div>
+            <div class="stat"><div class="k">ท่ามือล่าสุด (Pi Camera)</div><div class="v" id="stGesture">-</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // Point Grafana button to the same LAN IP as this page
+    const grafanaHost = window.location.hostname || 'localhost';
+    document.getElementById('grafanaLink').href = `${window.location.protocol}//${grafanaHost}:3000/d/smart-bedroom-iot`;
+
+    let formInitialized = false;
+    let formDirty = false;
+    let latestServerTime = null;
+    let hueDebounce = null;
+    let brightDebounce = null;
+    let toastTimer = null;
+
+    // Live Pi Camera state
+    let camVisible = localStorage.getItem('sb_cam_visible') !== '0';
+    let manualPiHost = (localStorage.getItem('sb_pi_ip') || '').trim();
+    let autoPiInfo = null;
+    let activeStreamBase = '';
+    let camLoaded = false;
+
+    if (manualPiHost) {
+      document.getElementById('manualPiIp').value = manualPiHost;
+    }
+
+    function resolvePiUrls() {
+      if (autoPiInfo && autoPiInfo.stream_url) {
+        return {
+          streamUrl: autoPiInfo.stream_url,
+          uiUrl: autoPiInfo.ui_url || `http://${autoPiInfo.ip}:${autoPiInfo.port || 5000}/`,
+          ipLabel: autoPiInfo.ip,
+        };
+      }
+      if (manualPiHost) {
+        const clean = manualPiHost.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+        const hostPort = clean.includes(':') ? clean : `${clean}:5000`;
+        return {
+          streamUrl: `http://${hostPort}/video_feed`,
+          uiUrl: `http://${hostPort}/`,
+          ipLabel: clean,
+        };
+      }
+      return null;
+    }
+
+    function updateCameraUI(piOnline, forceReload = false) {
+      const img = document.getElementById('piCamImg');
+      const ph = document.getElementById('camPlaceholder');
+      const badge = document.getElementById('camBadge');
+      const btn = document.getElementById('btnToggleCam');
+      const gwLink = document.getElementById('piGatewayLink');
+
+      btn.textContent = camVisible ? 'ซ่อนกล้อง (Privacy)' : 'แสดงกล้อง';
+      const urls = resolvePiUrls();
+
+      if (urls) {
+        gwLink.href = urls.uiUrl;
+        gwLink.style.display = 'inline-flex';
+      } else {
+        gwLink.style.display = 'none';
+      }
+
+      if (!camVisible) {
+        if (img.getAttribute('src')) img.removeAttribute('src');
+        img.classList.remove('active');
+        activeStreamBase = '';
+        camLoaded = false;
+        ph.style.display = 'block';
+        ph.innerHTML = 'ปิดพรีวิวกล้องอยู่ (โหมดความเป็นส่วนตัว)<br /><span style="font-size:0.76rem;color:#64748b;">กดปุ่ม <b>แสดงกล้อง</b> เพื่อเปิดดูภาพสดในวง LAN</span>';
+        badge.className = 'pill';
+        badge.innerHTML = '<span class="dot"></span>PAUSED';
+        return;
+      }
+
+      if (!urls) {
+        if (img.getAttribute('src')) img.removeAttribute('src');
+        img.classList.remove('active');
+        activeStreamBase = '';
+        ph.style.display = 'block';
+        ph.innerHTML = 'กำลังรอ IP จาก Raspberry Pi 5 อัตโนมัติ...<br /><span style="font-size:0.76rem;color:#64748b;">(หรือกรอก IP ของ Pi ด้านล่างเพื่อเชื่อมต่อทันที)</span>';
+        badge.className = 'pill offline';
+        badge.innerHTML = '<span class="dot"></span>NO IP';
+        return;
+      }
+
+      if (piOnline === false && !manualPiHost) {
+        if (img.getAttribute('src')) img.removeAttribute('src');
+        img.classList.remove('active');
+        activeStreamBase = '';
+        camLoaded = false;
+        ph.style.display = 'block';
+        ph.innerHTML = `Raspberry Pi 5 ออฟไลน์อยู่ (${urls.ipLabel})<br /><span style="font-size:0.76rem;color:#64748b;">ระบบจะเชื่อมต่อภาพให้อัตโนมัติเมื่อเปิด gateway.py</span>`;
+        badge.className = 'pill offline';
+        badge.innerHTML = '<span class="dot"></span>OFFLINE';
+        return;
+      }
+
+      if (forceReload || activeStreamBase !== urls.streamUrl) {
+        activeStreamBase = urls.streamUrl;
+        camLoaded = false;
+        ph.style.display = 'block';
+        ph.innerHTML = `กำลังเชื่อมต่อกล้อง Pi 5 (${urls.ipLabel})...`;
+        img.classList.remove('active');
+        img.src = `${urls.streamUrl}?t=${Date.now()}`;
+      }
+    }
+
+    function onCamLoad() {
+      if (!camVisible) return;
+      camLoaded = true;
+      document.getElementById('piCamImg').classList.add('active');
+      document.getElementById('camPlaceholder').style.display = 'none';
+      const badge = document.getElementById('camBadge');
+      badge.className = 'pill online';
+      badge.innerHTML = '<span class="dot"></span>LIVE (LAN)';
+    }
+
+    function onCamError() {
+      if (!camVisible) return;
+      camLoaded = false;
+      const img = document.getElementById('piCamImg');
+      img.classList.remove('active');
+      const urls = resolvePiUrls();
+      const ph = document.getElementById('camPlaceholder');
+      ph.style.display = 'block';
+      ph.innerHTML = `เชื่อมต่อภาพจาก ${urls ? urls.streamUrl : 'Pi 5'} ไม่ได้<br /><span style="font-size:0.76rem;color:#64748b;">เช็กว่า Pi รัน gateway.py อยู่และอยู่ใน Wi-Fi เดียวกัน แล้วกด <b>รีโหลดภาพ</b></span>`;
+      const badge = document.getElementById('camBadge');
+      badge.className = 'pill offline';
+      badge.innerHTML = '<span class="dot"></span>OFFLINE';
+    }
+
+    function toggleCamera() {
+      camVisible = !camVisible;
+      localStorage.setItem('sb_cam_visible', camVisible ? '1' : '0');
+      updateCameraUI(true, camVisible);
+    }
+
+    function reconnectCamera() {
+      if (!camVisible) {
+        camVisible = true;
+        localStorage.setItem('sb_cam_visible', '1');
+      }
+      updateCameraUI(true, true);
+      showToast('กำลังรีโหลดภาพจากกล้อง Pi 5...');
+    }
+
+    function applyManualPiIp() {
+      manualPiHost = document.getElementById('manualPiIp').value.trim();
+      if (manualPiHost) {
+        localStorage.setItem('sb_pi_ip', manualPiHost);
+        autoPiInfo = null;
+        showToast(`ตั้งค่า IP กล้อง Pi เป็น ${manualPiHost}`);
+      } else {
+        localStorage.removeItem('sb_pi_ip');
+        showToast('กลับไปใช้โหมด Auto-detect IP ของ Pi');
+      }
+      camVisible = true;
+      localStorage.setItem('sb_cam_visible', '1');
+      updateCameraUI(true, true);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function markDirty() {
+      formDirty = true;
+    }
+
+    function getBright() {
+      return parseInt(document.getElementById('brightSlider').value || '100', 10);
+    }
+
+    function fmtMMSS(totalSec) {
+      const s = Math.max(0, Math.floor(totalSec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function setBadge(el, label, status) {
+      el.className = 'pill ' + (status === 'online' ? 'online' : 'offline');
+      el.innerHTML = `<span class="dot"></span>${label}: ${status || 'offline'}`;
+    }
+
+    function setPresetTime(hhmm) {
+      document.getElementById('alarmTimeInput').value = hhmm;
+      document.getElementById('alarmEnabled').checked = true;
+      formDirty = true;
+    }
+
+    async function setAlarmPlusMinutes(mins) {
+      // Base on server clock if available, else browser local time
+      const now = new Date();
+      if (latestServerTime && /^\d{2}:\d{2}:\d{2}$/.test(latestServerTime)) {
+        const [sh, sm, ss] = latestServerTime.split(':').map(Number);
+        now.setHours(sh, sm, ss, 0);
+      }
+      now.setMinutes(now.getMinutes() + mins);
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      document.getElementById('alarmTimeInput').value = `${hh}:${mm}`;
+      document.getElementById('alarmEnabled').checked = true;
+      await saveAlarmConfig();
+    }
+
+    async function saveAlarmConfig() {
+      const timeVal = document.getElementById('alarmTimeInput').value || '07:00';
+      const [hStr, mStr] = timeVal.split(':');
+      const hour = parseInt(hStr, 10);
+      const minute = parseInt(mStr, 10);
+      const enabled = document.getElementById('alarmEnabled').checked;
+      const snooze_minutes = parseInt(document.getElementById('snoozeMinInput').value, 10);
+
+      try {
+        const res = await fetch('/api/alarm/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled, hour, minute, snooze_minutes })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const st = await res.json();
+        formDirty = false;
+        formInitialized = true;
+        showToast(st.enabled ? `บันทึกเวลาปลุก ${st.time} แล้ว` : 'ปิดนาฬิกาปลุกแล้ว');
+        refreshState();
+      } catch (err) {
+        showToast('บันทึกไม่สำเร็จ: ' + err.message);
+      }
+    }
+
+    async function alarmAction(action) {
+      try {
+        const res = await fetch(`/api/alarm/${action}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const msgMap = { trigger: 'สั่งปลุก Buzzer ทันที!', snooze: 'สั่ง Snooze แล้ว', stop: 'ปิดปลุกเรียบร้อย' };
+        showToast(msgMap[action] || 'สำเร็จ');
+        refreshState();
+      } catch (err) {
+        showToast('ส่งคำสั่งปลุกไม่สำเร็จ: ' + err.message);
+      }
+    }
+
+    async function cmdLamp(payload) {
+      try {
+        const res = await fetch('/api/cmd/lamp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        refreshState();
+      } catch (err) {
+        showToast('สั่งไฟไม่สำเร็จ: ' + err.message);
+      }
+    }
+
+    function pickHue(h) {
+      document.getElementById('hueSlider').value = h;
+      document.getElementById('hueLabel').textContent = `${h}°`;
+      cmdLamp({ action: 'color', hue: h, level: getBright() });
+    }
+
+    function onHueInput(val) {
+      const h = parseInt(val, 10);
+      document.getElementById('hueLabel').textContent = `${h}°`;
+      clearTimeout(hueDebounce);
+      hueDebounce = setTimeout(() => cmdLamp({ action: 'color', hue: h, level: getBright() }), 140);
+    }
+
+    function onBrightInput(val) {
+      const lvl = parseInt(val, 10);
+      document.getElementById('brightLabel').textContent = `${lvl}%`;
+      clearTimeout(brightDebounce);
+      brightDebounce = setTimeout(() => cmdLamp({ action: 'dim', level: lvl }), 160);
+    }
+
+    async function cmdCurtain(action) {
+      try {
+        const res = await fetch('/api/cmd/curtain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        showToast(`สั่งม่าน: ${action.toUpperCase()}`);
+        refreshState();
+      } catch (err) {
+        showToast('สั่งม่านไม่สำเร็จ: ' + err.message);
+      }
+    }
+
+    async function generateReport() {
+      const btn = document.getElementById('btnGenReport');
+      btn.disabled = true;
+      btn.textContent = 'กำลังวิเคราะห์...';
+      try {
+        const res = await fetch('/api/report/generate?hours=12', { method: 'POST' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const rep = await res.json();
+        renderReport(rep);
+        showToast(`สร้าง AI Sleep Report แล้ว (คะแนน ${rep.score}/100)`);
+      } catch (err) {
+        showToast('สร้างรายงานไม่สำเร็จ: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'สร้างสรุปตอนนี้';
+      }
+    }
+
+    function renderReport(rep) {
+      if (!rep) return;
+      document.getElementById('reportBox').innerHTML =
+        `<div style="display:flex;justify-content:space-between;margin-bottom:6px;">` +
+        `<b>วันที่ ${rep.date}</b><span style="color:#86efac;font-weight:800;">Score: ${rep.score}/100</span></div>` +
+        `<div>${rep.summary}</div>` +
+        `<div style="margin-top:6px;font-size:0.74rem;color:var(--muted);">source: ${rep.source}</div>`;
+    }
+
+    async function refreshState() {
+      try {
+        const res = await fetch('/api/state');
+        if (!res.ok) return;
+        const d = await res.json();
+
+        latestServerTime = d.server_time || (d.alarm_state && d.alarm_state.server_time);
+        if (latestServerTime) {
+          document.getElementById('serverClock').textContent = `เวลาเซิร์ฟเวอร์: ${latestServerTime} (Asia/Bangkok)`;
+        }
+
+        const ds = d.device_status || {};
+        setBadge(document.getElementById('badgePi'), 'Pi 5', ds.room);
+        setBadge(document.getElementById('badgeEsp'), 'ESP32', ds.lamp);
+
+        if (d.pi_info && d.pi_info.ip && !manualPiHost) {
+          autoPiInfo = d.pi_info;
+          const ipInput = document.getElementById('manualPiIp');
+          if (document.activeElement !== ipInput && !ipInput.value) {
+            ipInput.placeholder = `Auto-detected: ${d.pi_info.ip}`;
+          }
+        }
+        updateCameraUI(ds.room === 'online', false);
+
+        // Alarm UI
+        const a = d.alarm_state || {};
+        document.getElementById('alarmDisplayTime').textContent = a.time || '07:00';
+        const banner = document.getElementById('alarmBanner');
+        const tag = document.getElementById('alarmStateTag');
+        const sub = document.getElementById('alarmSubText');
+        const cd = document.getElementById('alarmCountdown');
+
+        banner.className = 'alarm-status-banner';
+        if (a.state === 'ringing') {
+          banner.classList.add('ringing');
+          tag.className = 'state-tag state-ringing';
+          tag.textContent = 'RINGING!';
+          sub.textContent = 'กำลังปลุก! ยกนิ้วโป้ง Snooze หรือกำมือปิดปลุก';
+          cd.textContent = '';
+        } else if (a.state === 'snoozed') {
+          banner.classList.add('snoozed');
+          tag.className = 'state-tag state-snoozed';
+          tag.textContent = `SNOOZED #${a.snooze_count || 1}`;
+          sub.textContent = `ปลุกซ้ำเมื่อครบเวลา (ครั้งละ +${a.snooze_minutes} นาที)`;
+          cd.innerHTML = a.snooze_remaining_seconds !== null
+            ? `<div style="font-size:1.35rem;font-weight:800;color:#fcd34d;">${fmtMMSS(a.snooze_remaining_seconds)}</div><div>เหลืออีก</div>`
+            : '';
+        } else if (!a.enabled) {
+          tag.className = 'state-tag state-disabled';
+          tag.textContent = 'DISABLED';
+          sub.textContent = 'ปิดการปลุกอัตโนมัติอยู่';
+          cd.textContent = '';
+        } else {
+          tag.className = 'state-tag state-idle';
+          tag.textContent = 'ARMED';
+          sub.textContent = `พร้อมปลุกทุกวัน · Snooze +${a.snooze_minutes || 5} นาที`;
+          cd.textContent = '';
+        }
+
+        if (!formInitialized && !formDirty) {
+          document.getElementById('alarmTimeInput').value = a.time || '07:00';
+          document.getElementById('alarmEnabled').checked = !!a.enabled;
+          const sel = document.getElementById('snoozeMinInput');
+          const snoozeVal = String(a.snooze_minutes || 5);
+          if ([...sel.options].some(o => o.value === snoozeVal)) {
+            sel.value = snoozeVal;
+          }
+          formInitialized = true;
+        }
+
+        // Lamp state
+        const l = d.lamp_state || {};
+        const rgb = l.rgb || [255, 210, 140];
+        const lampBadge = document.getElementById('lampBadge');
+        if (l.on) {
+          lampBadge.className = 'pill online';
+          lampBadge.innerHTML = `<span class="swatch-dot" style="background:rgb(${rgb[0]},${rgb[1]},${rgb[2]})"></span>ON ${l.level}%`;
+        } else {
+          lampBadge.className = 'pill';
+          lampBadge.textContent = 'OFF';
+        }
+
+        // Curtain state
+        document.getElementById('curtainBadge').textContent = (d.curtain_state || 'closed').toUpperCase();
+
+        // Telemetry
+        const env = d.latest_env || {};
+        document.getElementById('stEnv').textContent =
+          env.temp !== undefined ? `${env.temp} °C / ${env.hum} %` : '-';
+
+        const lt = d.latest_light || {};
+        document.getElementById('stLight').textContent =
+          lt.light !== undefined ? `${lt.light}%` : '-';
+
+        document.getElementById('stPhone').textContent =
+          d.phone_docked === null || d.phone_docked === undefined
+            ? '-'
+            : `${d.phone_docked ? 'DOCKED' : 'PICKED UP'} (${d.phone_distance_cm ?? '-'} cm)`;
+
+        const hr = d.latest_heartrate || {};
+        document.getElementById('stHr').textContent =
+          hr.bpm !== undefined ? `${hr.bpm} BPM` : '-';
+
+        const snd = d.latest_sound || {};
+        document.getElementById('stSound').textContent =
+          snd.level !== undefined ? `${snd.level}% (trig=${snd.triggers ?? 0})` : '-';
+
+        const g = d.latest_gesture || {};
+        document.getElementById('stGesture').textContent =
+          g.gesture ? `${g.gesture}${g.hue !== undefined && g.hue !== null ? ' H:' + g.hue + '°' : ''}` : '-';
+
+        if (d.last_report) {
+          renderReport(d.last_report);
+        }
+      } catch (e) {}
+    }
+
+    refreshState();
+    setInterval(refreshState, 1500);
+  </script>
+</body>
+</html>

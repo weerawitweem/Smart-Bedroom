@@ -1,13 +1,23 @@
 {
   "uid": "smart-bedroom-iot",
   "title": "Smart Bedroom IoT",
-  "description": "Real-time & historical sleep monitoring, hand gesture controls, and Gemini AI sleep report",
+  "description": "Real-time & historical sleep monitoring (SHT31, LDR, TK0862, HC-SR04, KY-039), Hand-Roll RGB & Alarm Snooze gestures, and Gemini AI sleep report",
   "tags": ["iot", "smart-bedroom", "mqtt", "influxdb"],
   "timezone": "Asia/Bangkok",
   "schemaVersion": 40,
-  "version": 1,
+  "version": 10,
   "refresh": "5s",
   "editable": true,
+  "links": [
+    {
+      "title": "Alarm & Control UI",
+      "type": "link",
+      "url": "http://localhost:8000/",
+      "icon": "bolt",
+      "targetBlank": true,
+      "tooltip": "ตั้งเวลาปลุก คุมไฟ RGB และเปิด-ปิดม่าน"
+    }
+  ],
   "time": {
     "from": "now-24h",
     "to": "now"
@@ -26,9 +36,9 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Gateway (Pi) Status",
+      "title": "Pi 5",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 0, "y": 1 },
       "targets": [
         {
           "refId": "A",
@@ -36,7 +46,7 @@
         }
       ],
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/^Value$/", "values": false },
         "orientation": "auto",
         "textMode": "value",
         "colorMode": "background",
@@ -61,9 +71,9 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Bedside Lamp (ESP32)",
+      "title": "ESP32-S3",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 3, "y": 1 },
       "targets": [
         {
           "refId": "A",
@@ -71,7 +81,7 @@
         }
       ],
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/^Value$/", "values": false },
         "orientation": "auto",
         "textMode": "value",
         "colorMode": "background",
@@ -96,9 +106,9 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Phone on Lamp Dock",
+      "title": "Phone Dock",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 6, "y": 1 },
       "targets": [
         {
           "refId": "A",
@@ -106,7 +116,7 @@
         }
       ],
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/^Value$/", "values": false },
         "orientation": "auto",
         "textMode": "value",
         "colorMode": "background",
@@ -133,7 +143,7 @@
       "type": "stat",
       "title": "Latest Hand Gesture",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+      "gridPos": { "h": 4, "w": 7, "x": 9, "y": 1 },
       "targets": [
         {
           "refId": "A",
@@ -141,7 +151,7 @@
         }
       ],
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/^Value$/", "values": false },
         "orientation": "auto",
         "textMode": "value",
         "colorMode": "background",
@@ -154,10 +164,12 @@
             {
               "type": "value",
               "options": {
-                "open_palm": { "text": "Open Palm (Open Curtain)", "color": "blue" },
-                "fist": { "text": "Fist (Close Curtain)", "color": "purple" },
-                "point_up": { "text": "Point Up (Toggle Lamp)", "color": "yellow" },
-                "peace": { "text": "Peace (Stop Curtain)", "color": "super-light-blue" }
+                "open_palm": { "text": "Open Palm (Hold 3s -> RGB)", "color": "blue" },
+                "fist": { "text": "Fist (Close / Stop Alarm)", "color": "purple" },
+                "point_up": { "text": "Point Up (Toggle RGB Lamp)", "color": "yellow" },
+                "peace": { "text": "Peace (Open Curtain)", "color": "super-light-blue" },
+                "thumbs_up": { "text": "Thumbs Up (Snooze +5m)", "color": "semi-dark-orange" },
+                "rgb_dial": { "text": "Hand Roll (RGB Color Dial)", "color": "semi-dark-green" }
               }
             }
           ]
@@ -168,9 +180,45 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Latest Heart Rate",
+      "title": "Dock Dist.",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"phone\" and r._field == \"distance_cm\" and r._value >= 0)\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])"
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": " cm",
+          "decimals": 1,
+          "noValue": "NO ECHO",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 8.5 },
+              { "color": "orange", "value": 11 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Heart Rate",
+      "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
       "targets": [
         {
           "refId": "A",
@@ -188,6 +236,7 @@
         "defaults": {
           "unit": " BPM",
           "decimals": 0,
+          "noValue": "NO DATA",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -204,7 +253,7 @@
     {
       "id": 6,
       "type": "gauge",
-      "title": "Temperature (KY-015)",
+      "title": "Temp °C",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
       "gridPos": { "h": 6, "w": 4, "x": 0, "y": 5 },
       "targets": [
@@ -240,7 +289,7 @@
     {
       "id": 7,
       "type": "gauge",
-      "title": "Humidity (KY-015)",
+      "title": "Humidity %",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
       "gridPos": { "h": 6, "w": 4, "x": 4, "y": 5 },
       "targets": [
@@ -259,7 +308,7 @@
           "unit": "percent",
           "min": 0,
           "max": 100,
-          "decimals": 0,
+          "decimals": 1,
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -276,13 +325,13 @@
     {
       "id": 8,
       "type": "gauge",
-      "title": "Ambient Light (KY-018)",
+      "title": "Light (LDR)",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
       "gridPos": { "h": 6, "w": 4, "x": 8, "y": 5 },
       "targets": [
         {
           "refId": "A",
-          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"env\" and r._field == \"light\")\n  |> last()"
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"light\" and r._field == \"light\")\n  |> last()"
         }
       ],
       "options": {
@@ -292,15 +341,16 @@
       },
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
           "min": 0,
-          "max": 1024,
+          "max": 100,
           "decimals": 0,
           "thresholds": {
             "mode": "absolute",
             "steps": [
               { "color": "purple", "value": null },
-              { "color": "yellow", "value": 150 },
-              { "color": "green", "value": 400 }
+              { "color": "yellow", "value": 25 },
+              { "color": "green", "value": 55 }
             ]
           }
         },
@@ -310,13 +360,13 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Real-time Sound Level (Last 5 Minutes)",
+      "title": "Real-time Sound Activity (TK0862 — Last 5 Minutes)",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
       "gridPos": { "h": 6, "w": 12, "x": 12, "y": 5 },
       "targets": [
         {
           "refId": "A",
-          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r._measurement == \"sound\" and r._field == \"level\")\n  |> aggregateWindow(every: 2s, fn: mean, createEmpty: false)\n  |> set(key: \"_field\", value: \"Sound Level\")"
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r._measurement == \"sound\" and r._field == \"level\")\n  |> aggregateWindow(every: 2s, fn: max, createEmpty: false)\n  |> set(key: \"_field\", value: \"Sound Activity %\")"
         }
       ],
       "options": {
@@ -325,7 +375,9 @@
       },
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
           "min": 0,
+          "max": 100,
           "custom": {
             "drawStyle": "line",
             "lineInterpolation": "smooth",
@@ -336,7 +388,7 @@
             "mode": "absolute",
             "steps": [
               { "color": "green", "value": null },
-              { "color": "red", "value": 700 }
+              { "color": "red", "value": 15 }
             ]
           }
         },
@@ -353,13 +405,13 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Sound & Light Timeline (Overnight / Selected Range)",
+      "title": "Sound (TK0862) & Light (LDR) Timeline",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
       "targets": [
         {
           "refId": "A",
-          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"sound\" and r._field == \"level\") or (r._measurement == \"env\" and r._field == \"light\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => (r._measurement == \"sound\" and r._field == \"level\") or (r._measurement == \"light\" and r._field == \"light\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)"
         }
       ],
       "options": {
@@ -368,6 +420,9 @@
       },
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
           "custom": {
             "drawStyle": "line",
             "lineInterpolation": "smooth",
@@ -378,14 +433,14 @@
           {
             "matcher": { "id": "byRegexp", "options": ".*light.*" },
             "properties": [
-              { "id": "displayName", "value": "Light (KY-018)" },
+              { "id": "displayName", "value": "Light % (LDR)" },
               { "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }
             ]
           },
           {
             "matcher": { "id": "byRegexp", "options": ".*level.*" },
             "properties": [
-              { "id": "displayName", "value": "Sound (KY-037)" },
+              { "id": "displayName", "value": "Sound % (TK0862)" },
               { "id": "color", "value": { "mode": "fixed", "fixedColor": "light-blue" } }
             ]
           }
@@ -395,7 +450,7 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Temperature & Humidity History",
+      "title": "Temperature & Humidity History (SHT31)",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
       "targets": [
@@ -440,31 +495,30 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Daily Heart Rate: Pre-sleep vs Wake-up (7 Days)",
+      "title": "Alarm Snoozes (7d)",
+      "timeFrom": "7d",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 20 },
+      "gridPos": { "h": 7, "w": 6, "x": 0, "y": 20 },
       "targets": [
         {
           "refId": "A",
-          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r._measurement == \"heartrate\" and r._field == \"bpm\")\n  |> aggregateWindow(every: 1d, fn: first, createEmpty: false)\n  |> set(key: \"_field\", value: \"Pre-sleep BPM\")"
-        },
-        {
-          "refId": "B",
-          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r._measurement == \"heartrate\" and r._field == \"bpm\")\n  |> aggregateWindow(every: 1d, fn: last, createEmpty: false)\n  |> set(key: \"_field\", value: \"Wake-up BPM\")"
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r._measurement == \"sleep_event\" and r.type == \"alarm_snooze\" and r._field == \"count\")\n  |> aggregateWindow(every: 1d, fn: sum, createEmpty: false)\n  |> set(key: \"_field\", value: \"Snooze Count\")"
         }
       ],
       "options": {
         "legend": { "displayMode": "list", "placement": "bottom" },
-        "tooltip": { "mode": "multi" }
+        "tooltip": { "mode": "single" }
       },
       "fieldConfig": {
         "defaults": {
-          "unit": " BPM",
+          "decimals": 0,
+          "min": 0,
           "custom": {
-            "drawStyle": "line",
-            "showPoints": "always",
-            "pointSize": 6
-          }
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "barWidthFactor": 0.55
+          },
+          "color": { "mode": "fixed", "fixedColor": "purple" }
         },
         "overrides": []
       }
@@ -472,9 +526,10 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Bedtime Phone Pickups & Disturbances (7 Days)",
+      "title": "Pickups & Noise (7d)",
+      "timeFrom": "7d",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 20 },
+      "gridPos": { "h": 7, "w": 6, "x": 6, "y": 20 },
       "targets": [
         {
           "refId": "A",
@@ -503,13 +558,64 @@
           {
             "matcher": { "id": "byRegexp", "options": ".*Phone.*" },
             "properties": [
+              { "id": "displayName", "value": "Phone Pickups" },
               { "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }
             ]
           },
           {
             "matcher": { "id": "byRegexp", "options": ".*Sound.*" },
             "properties": [
+              { "id": "displayName", "value": "Sound Disturbances" },
               { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Heart Rate (7d)",
+      "timeFrom": "7d",
+      "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
+      "gridPos": { "h": 7, "w": 6, "x": 12, "y": 20 },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r._measurement == \"heartrate\" and r._field == \"bpm\")\n  |> group(columns: [\"_field\"])\n  |> aggregateWindow(every: 1d, fn: first, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Pre-sleep BPM\")"
+        },
+        {
+          "refId": "B",
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r._measurement == \"heartrate\" and r._field == \"bpm\")\n  |> group(columns: [\"_field\"])\n  |> aggregateWindow(every: 1d, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Wake-up BPM\")"
+        }
+      ],
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": " BPM",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "showPoints": "always",
+            "pointSize": 6
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byRegexp", "options": ".*Pre-sleep.*" },
+            "properties": [
+              { "id": "displayName", "value": "Pre-sleep BPM" },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "light-blue" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byRegexp", "options": ".*Wake-up.*" },
+            "properties": [
+              { "id": "displayName", "value": "Wake-up BPM" },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }
             ]
           }
         ]
@@ -518,9 +624,9 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Gesture Recognition FPS & Confidence",
+      "title": "Gesture FPS & Conf",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
-      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 20 },
+      "gridPos": { "h": 7, "w": 6, "x": 18, "y": 20 },
       "targets": [
         {
           "refId": "A",
@@ -569,17 +675,18 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "AI Sleep Score (Last 7 Days)",
+      "title": "AI Sleep Score (7d)",
+      "timeFrom": "7d",
       "datasource": { "type": "influxdb", "uid": "influxdb-smart-bedroom" },
       "gridPos": { "h": 8, "w": 9, "x": 0, "y": 28 },
       "targets": [
         {
           "refId": "A",
-          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r._measurement == \"sleep_report\" and r._field == \"score\")\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> set(key: \"_field\", value: \"Sleep Score\")"
+          "query": "from(bucket: \"bedroom_raw\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r._measurement == \"sleep_report\" and r._field == \"score\")\n  |> group(columns: [\"_field\"])\n  |> aggregateWindow(every: 1d, fn: last, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\"])\n  |> set(key: \"_field\", value: \"Sleep Score\")"
         }
       ],
       "options": {
-        "legend": { "displayMode": "hidden" },
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
         "tooltip": { "mode": "single" }
       },
       "fieldConfig": {
@@ -590,9 +697,10 @@
           "custom": {
             "drawStyle": "bars",
             "fillOpacity": 80,
-            "barWidthFactor": 0.55
+            "barWidthFactor": 0.55,
+            "thresholdsStyle": { "mode": "dashed" }
           },
-          "color": { "mode": "thresholds" },
+          "color": { "mode": "fixed", "fixedColor": "green" },
           "thresholds": {
             "mode": "absolute",
             "steps": [

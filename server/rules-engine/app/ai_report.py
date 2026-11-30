@@ -27,8 +27,10 @@ def _generate_mock_report(metrics: dict[str, Any], report_date: str) -> tuple[in
     hum_avg = metrics["environment"]["humidity_pct"]["avg"]
     disturbances = metrics["sound"]["disturbances"]
     pickups = metrics["phone"]["bedtime_pickups"]
-    pre_bpm = metrics["heartrate"]["pre_sleep_bpm"]
-    wake_bpm = metrics["heartrate"]["wake_up_bpm"]
+    snoozes = metrics.get("alarm", {}).get("snooze_count", 0)
+    hr = metrics.get("heartrate", {})
+    pre_bpm = hr.get("pre_sleep_bpm")
+    wake_bpm = hr.get("wake_up_bpm")
 
     if temp_avg is not None:
         if temp_avg > 27.5 or temp_avg < 20.0:
@@ -49,9 +51,13 @@ def _generate_mock_report(metrics: dict[str, Any], report_date: str) -> tuple[in
 
     if pickups > 0:
         score -= min(20, pickups * 7)
-        notes.append(f"มีการหยิบมือถือหลังปิดไฟ {pickups} ครั้ง แนะนำวางมือถือทิ้งไว้บนแท่นก่อนเข้านอน")
+        notes.append(f"มีการหยิบมือถือออกจากแท่นหลังปิดไฟ {pickups} ครั้ง แนะนำวางมือถือทิ้งไว้บนแท่นก่อนนอน")
     else:
         notes.append("ไม่มีการหยิบมือถือเล่นหลังปิดไฟ")
+
+    if snoozes > 0:
+        score -= min(12, snoozes * 3)
+        notes.append(f"มีการเลื่อนปลุก (Snooze) {snoozes} ครั้ง แนะนำเข้านอนเร็วขึ้นเล็กน้อยเพื่อให้ตื่นสดชื่น")
 
     if pre_bpm is not None and wake_bpm is not None:
         notes.append(f"ชีพจรก่อนนอน {pre_bpm:.0f} BPM และหลังตื่น {wake_bpm:.0f} BPM")
@@ -83,11 +89,11 @@ def generate_sleep_report(
     prompt = (
         "คุณคือผู้ช่วยวิเคราะห์คุณภาพการนอนของระบบ Smart Bedroom IoT\n"
         f"วันที่สรุปผล: {report_date}\n"
-        "ข้อมูลเซนเซอร์จากห้องนอนและโคมไฟข้างเตียงตลอดคืน (JSON):\n"
+        "ข้อมูลเซนเซอร์จากห้องนอน (SHT31 อุณหภูมิ/ความชื้น, TK0862 เสียง, LDR แสงสว่าง, HC-SR04 แท่นวางมือถือ, KY-039 ชีพจร, นาฬิกาปลุก Active Buzzer) ตลอดคืน (JSON):\n"
         f"{json.dumps(metrics, ensure_ascii=False, indent=2)}\n\n"
         "คำสั่ง:\n"
-        "1. ประเมินคะแนนคุณภาพการนอน (score) เป็นจำนวนเต็ม 0-100 โดยพิจารณาจากอุณหภูมิ ความชื้น แสง "
-        "เสียงรบกวน (disturbances) ชีพจรก่อนนอน/หลังตื่น และจำนวนครั้งที่หยิบมือถือหลังปิดไฟ (bedtime_pickups)\n"
+        "1. ประเมินคะแนนคุณภาพการนอน (score) เป็นจำนวนเต็ม 0-100 โดยพิจารณาจากอุณหภูมิ ความชื้น แสงสว่าง "
+        "เสียงรบกวน (disturbances), ชีพจรก่อนนอน/หลังตื่น (heartrate), จำนวนครั้งที่หยิบมือถือหลังปิดไฟ (bedtime_pickups) และจำนวนครั้งที่เลื่อนปลุก (snooze_count)\n"
         "2. เขียนสรุปภาษาไทยที่กระชับ อ่านง่าย ความยาว 2-4 ประโยค (summary) โดยระบุจุดที่ดี จุดที่รบกวนการนอน "
         "และคำแนะนำที่ทำได้จริงสำหรับคืนถัดไป\n"
         "3. ตอบกลับเป็น JSON ที่มีเฉพาะคีย์ score และ summary เท่านั้น"

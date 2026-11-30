@@ -17,27 +17,39 @@ class PiConfig:
     use_usb_camera: bool = False
     usb_camera_index: int = 0
     model_path: str = os.getenv("HAND_MODEL_PATH", "hand_landmarker.task")
-    num_hands: int = int(os.getenv("NUM_HANDS", "2"))  # Auto-detects 0, 1, or 2 hands
+    num_hands: int = int(os.getenv("NUM_HANDS", "1"))  # Single-hand gestures only
     min_detection_conf: float = 0.4
     min_tracking_conf: float = 0.5
     gesture_publish_interval: float = 0.25  # seconds (4 Hz while hand detected)
+    gesture_hold_seconds: float = float(os.getenv("GESTURE_HOLD_SECONDS", "3.0"))  # HUD progress bar & RGB unlock hold
 
-    # Sensors (Pi 5 native)
+    # Hand-Roll RGB Color Dial Tuning (Hold open_palm >= 3.0s to unlock, then roll left -> right)
+    rgb_unlock_hold_seconds: float = float(os.getenv("RGB_UNLOCK_HOLD_SECONDS", "3.0"))
+    rgb_roll_min_deg: float = float(os.getenv("RGB_ROLL_MIN_DEG", "-65.0"))
+    rgb_roll_max_deg: float = float(os.getenv("RGB_ROLL_MAX_DEG", "115.0"))
+    rgb_dial_publish_interval: float = float(os.getenv("RGB_DIAL_INTERVAL", "0.18"))
+    rgb_dial_latch_timeout: float = float(os.getenv("RGB_DIAL_LATCH_TIMEOUT", "1.0"))
+
+    # Sensors (Pi 5 native — no ADS1115 required!)
     enable_sensors: bool = True
-    env_publish_interval: float = 5.0  # DHT11 max rate <= 1 Hz; read every 5s
-    dht_gpio: int = int(os.getenv("DHT_GPIO", "4"))  # BCM GPIO 4 (Pin 7)
-    ads_i2c_bus: int = int(os.getenv("ADS_I2C_BUS", "1"))
-    ads_i2c_addr: int = int(os.getenv("ADS_I2C_ADDR", "0x48"), 16)
-    ads_channel: int = int(os.getenv("ADS_CHANNEL", "0"))  # AIN0
-    ldr_invert: bool = False  # Set True if higher ADS1115 voltage means darker
+    env_publish_interval: float = 5.0  # SHT31 I2C temp & hum interval (seconds)
+    sht31_i2c_bus: int = int(os.getenv("SHT31_I2C_BUS", "1"))
+    sht31_i2c_addr: int = int(os.getenv("SHT31_I2C_ADDR", "0x44"), 16)
+
+    sound_publish_interval: float = 1.0  # TK0862 sound pulse window (seconds)
+    sound_gpio: int = int(os.getenv("SOUND_GPIO", "4"))  # BCM GPIO 4 (Pin 7)
+    sound_active_low: bool = os.getenv("SOUND_ACTIVE_LOW", "true").strip().lower() in ("1", "true", "yes")
+    sound_peak_triggers: int = int(os.getenv("SOUND_PEAK_TRIGGERS", "1"))
 
     # Curtain Stepper Motor (28BYJ-48 + ULN2003 via gpiozero/lgpio)
     enable_motor: bool = True
     stepper_pins: tuple[int, int, int, int] = (17, 27, 22, 23)  # BCM IN1..IN4
-    curtain_max_steps: int = int(os.getenv("CURTAIN_MAX_STEPS", "2048"))  # half-steps (4096 = 1 rev)
-    stepper_step_delay: float = float(os.getenv("STEPPER_DELAY", "0.0015"))  # seconds per half-step
+    stepper_steps_per_rev: int = int(os.getenv("STEPPER_STEPS_PER_REV", "4096"))  # 8-step half-step = 360 deg
+    curtain_open_degrees: float = float(os.getenv("CURTAIN_OPEN_DEGREES", "180.0"))
+    stepper_step_delay: float = float(os.getenv("STEPPER_DELAY", "0.0025"))  # seconds per half-step (2.5ms for reliable torque under Pi 5 load)
+    curtain_calibration_path: str = os.getenv("CURTAIN_CAL_PATH", "curtain_calibration.json")
 
-    # Flask Debug & Evaluation Web UI
+    # Flask Debug, Curtain Calibration & Evaluation Web UI
     flask_host: str = "0.0.0.0"
     flask_port: int = int(os.getenv("FLASK_PORT", "5000"))
     captures_dir: str = "captures"
